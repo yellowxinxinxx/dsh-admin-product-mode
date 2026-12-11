@@ -179,7 +179,12 @@ try {
   # 所以即使本地 remote 是 https（由凭据管理器推送），安装串也写成 git+ssh。
   $base = $remoteUrl
   $needSshKey = $false
-  if ($remoteUrl -match '^([\w.\-]+)@([^:]+):(.+)$') {
+  # GitHub 仓库统一输出 github:owner/repo —— 走 codeload 下载 tarball，
+  # 不需要 SSH 公钥，也不受 github.com 被污染影响。
+  if ($remoteUrl -match 'github\.com[:/]([^/]+)/(.+?)(?:\.git)?$') {
+    $base = "github:" + $Matches[1] + "/" + $Matches[2]
+  }
+  elseif ($remoteUrl -match '^([\w.\-]+)@([^:]+):(.+)$') {
     $base = "git+ssh://" + $Matches[1] + "@" + $Matches[2] + "/" + $Matches[3]
     $needSshKey = $true
   }

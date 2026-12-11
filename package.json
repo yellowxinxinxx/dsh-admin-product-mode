@@ -4,6 +4,10 @@
   "description": "Composer chip and bundled enterprise-admin-product workflow for DeepSeek Harness.",
   "license": "MIT",
   "private": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yellowxinxinxx/dsh-admin-product-mode.git"
+  },
   "type": "module",
   "engines": {
     "dsh": ">=0.2.2-rc.5"

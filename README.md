@@ -20,32 +20,38 @@ DeepSeek Harness 的「产品模式」插件：在输入框左侧加一个下拉
 
 ## 安装
 
-### 方式一：git（公司内部分发，推荐）
+### 方式一：GitHub（推荐）
 
-安装串 = 仓库地址 + **完整 40 位 commit**：
+安装串 = 仓库短名 + **完整 40 位 commit**：
 
 ```text
-git+ssh://git@github.com/hjx0824/dsh-admin-product-mode.git#<40位sha>
+github:yellowxinxinxx/dsh-admin-product-mode#<40位sha>
 ```
 
 取 sha：
 
 ```powershell
-git rev-parse v0.3.1
+git rev-parse v0.3.4
 ```
 
 两个入口，效果一样：
 
 ```text
-# Web：Plugins → Add plugin，粘贴安装串
+# Web：Plugins → 添加插件，粘贴安装串
 
 # CLI：
-dsh plugin --profile desktop add "git+ssh://git@github.com/hjx0824/dsh-admin-product-mode.git#<sha>"
+dsh plugin --profile desktop add "github:yellowxinxinxx/dsh-admin-product-mode#<sha>"
 ```
 
-前提是这台机器的 SSH 能访问仓库：`ssh -T git@github.com` 应返回 `Hi <用户名>! You've successfully authenticated...`。仓库是私有的，所以要先**被加为协作者**，再把本机公钥加到自己 GitHub 账号（Settings → SSH and GPG keys），并已接受过 `github.com` 的 host key。
+`github:` 简写走 `codeload.github.com` 下载 tarball，不需要 SSH 公钥，也不受 `github.com` 被污染影响——国内网络下这是唯一稳定的形式。
 
-> 推送和安装是两条认证路径：本机 `git push` 可以用 https + 凭据管理器，但 `plugin_manager` 装包时用的是 `git+ssh`，**不会弹凭据框**，所以装机机器必须有可用的 SSH 公钥。`release.ps1` 会自动把 https 远端地址映射成 `git+ssh` 安装串。
+也可以写完整 git 地址，但它要连 `github.com`，而且 DSH 在安装前会做一次 **5 秒**的可达性探测，网络不稳时会直接报 `failedAt: spec-host`：
+
+```text
+git+https://github.com/yellowxinxinxx/dsh-admin-product-mode.git#<sha>
+```
+
+> 如果 `github.com` 经常超时（DNS 被污染会解析到假 IP），在 `C:\Windows\System32\drivers\etc\hosts` 加一行 `20.205.243.166 github.com` 再 `ipconfig /flushdns`，预检就能秒过。
 
 装完确认三件事：
 
@@ -76,7 +82,7 @@ plugin_manager action=install_bundle target=C:\path\dsh-admin-product-mode-0.3.1
 换一个新的 sha 去装即可，**不用先卸载**：新 spec 与已保存的 spec 不同，不会被 `already-installed` 拒，HMR 会替换运行中的插件。
 
 ```text
-plugin_manager action=install_bundle target="git+ssh://git@github.com/hjx0824/dsh-admin-product-mode.git#<新sha>"
+plugin_manager action=install_bundle target="github:yellowxinxinxx/dsh-admin-product-mode#<新sha>"
 ```
 
 升级后同样要**开新会话**验证：进行中的会话保留它启动时的那版插件。没有 HMR 的部署会返回 `restart-required`，重启 DSH 生效。
@@ -86,7 +92,7 @@ plugin_manager action=install_bundle target="git+ssh://git@github.com/hjx0824/ds
 装回旧 sha，不需要改版本号：
 
 ```text
-plugin_manager action=install_bundle target="git+ssh://git@github.com/hjx0824/dsh-admin-product-mode.git#<旧sha>"
+plugin_manager action=install_bundle target="github:yellowxinxinxx/dsh-admin-product-mode#<旧sha>"
 ```
 
 所以 `CHANGELOG.md` 里那张「版本 ↔ tag」表就是回滚预案，旧版本号与 tag 永远不要删。
@@ -124,7 +130,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\release.ps1 -Bump patch -Message
 
 ## 远端
 
-- `origin` → `https://github.com/hjx0824/dsh-admin-product-mode.git`（开发与镜像，个人账号）
+- `origin` → `https://github.com/yellowxinxinxx/dsh-admin-product-mode.git`（开发与镜像，个人账号）
 - `company` → 公司仓库（**同事的安装串只指向这里**）
 
 `origin` 用 https 是因为这台机器靠 Windows 凭据管理器（`manager-core`）认证，`git push` / `git fetch` 都不用额外配置；安装串仍由 `release.ps1` 映射成 `git+ssh://git@github.com/...`，两条路互不影响。
