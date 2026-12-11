@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { createRequire } from 'node:module';
 
 const ROUTE = '/dsh-admin-mode/state';
 const MODES = new Set(['full', 'patch', 'visual', 'review', 'code']);
@@ -26,6 +27,46 @@ const REPO = 'yellowxinxinxx/dsh-admin-product-mode';
 const INSTALL_PREFIX = `github:${REPO}#`;
 const UPDATE_CHECK_ROUTE = '/dsh-admin-mode/update-check';
 const UPDATE_APPLY_ROUTE = '/dsh-admin-mode/update-apply';
+const RESTART_ROUTE = '/dsh-admin-mode/restart';
+
+// 能否由插件发起重启：只有 Electron 主进程里才有 app.relaunch。
+function restartCapability() {
+  try {
+    if (!process.versions || !process.versions.electron) {
+      return { supported: false, reason: 'not-electron' };
+    }
+    if (process.type !== 'browser') {
+      return { supported: false, reason: 'not-main-process' };
+    }
+    const electron = createRequire(import.meta.url)('electron');
+    if (!electron || !electron.app || typeof electron.app.relaunch !== 'function') {
+      return { supported: false, reason: 'no-app-module' };
+    }
+    return { supported: true, reason: null };
+  } catch (error) {
+    return { supported: false, reason: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+function scheduleRestart(ctx) {
+  const capability = restartCapability();
+  if (!capability.supported) return { ok: false, ...capability };
+  try {
+    const { app } = createRequire(import.meta.url)('electron');
+    // 先把 HTTP 响应送出去，再退出进程，避免前端拿不到结果。
+    setTimeout(() => {
+      try {
+        app.relaunch({ args: process.argv.slice(1) });
+        app.exit(0);
+      } catch (error) {
+        ctx.logger.warn(`admin-product-mode: 重启失败：${error instanceof Error ? error.message : String(error)}`);
+      }
+    }, 500);
+    return { ok: true, supported: true, reason: null };
+  } catch (error) {
+    return { ok: false, supported: false, reason: error instanceof Error ? error.message : String(error) };
+  }
+}
 
 function readOwnVersion() {
   try {
@@ -88,13 +129,16 @@ async function checkForUpdate() {
     latest = null;
   }
 
+  const capability = restartCapability();
   return {
     ok: true,
     installed,
     latest,
     sha,
     spec: INSTALL_PREFIX + sha,
-    hasUpdate: latest ? latest !== installed : true
+    hasUpdate: latest ? latest !== installed : true,
+    canRestart: capability.supported,
+    restartReason: capability.reason
   };
 }
 
@@ -109,13 +153,16 @@ async function applyUpdate(ctx, sha) {
   const spec = INSTALL_PREFIX + sha;
   try {
     const result = await manager.installBundle(spec, {});
+    const capability = restartCapability();
     return {
       ok: result?.application === 'applied',
       stage: 'install',
       spec,
       application: result?.application ?? null,
       failedAt: result?.failedAt ?? null,
-      detail: result?.error?.diagnostic ?? result?.error?.code ?? null
+      detail: result?.error?.diagnostic ?? result?.error?.code ?? null,
+      canRestart: capability.supported,
+      restartReason: capability.reason
     };
   } catch (error) {
     return { ok: false, stage: 'call', spec, error: error instanceof Error ? error.message : String(error) };
@@ -335,6 +382,21 @@ function updateApplyHandler(ctx) {
   };
 }
 
+function restartHandler(ctx) {
+  return (req, res) => {
+    if (!guarded(ctx, req, res)) return;
+    if (req.method !== 'POST') {
+      send(res, 405, 'text/plain; charset=utf-8', 'method not allowed');
+      return;
+    }
+    if (String(req.headers['x-dsh-admin-mode'] ?? '') !== '1') {
+      sendJson(res, 403, { error: '缺少模式请求头' });
+      return;
+    }
+    sendJson(res, 200, scheduleRestart(ctx));
+  };
+}
+
 function registerRoutes(ctx) {
   const webServer = ctx.get('webServer');
   if (!webServer) {
@@ -345,7 +407,8 @@ function registerRoutes(ctx) {
   const disposers = [
     webServer.register({ kind: 'exact', path: ROUTE, handler: stateHandler(ctx) }),
     webServer.register({ kind: 'exact', path: UPDATE_CHECK_ROUTE, handler: updateCheckHandler(ctx) }),
-    webServer.register({ kind: 'exact', path: UPDATE_APPLY_ROUTE, handler: updateApplyHandler(ctx) })
+    webServer.register({ kind: 'exact', path: UPDATE_APPLY_ROUTE, handler: updateApplyHandler(ctx) }),
+    webServer.register({ kind: 'exact', path: RESTART_ROUTE, handler: restartHandler(ctx) })
   ];
 
   return () => {

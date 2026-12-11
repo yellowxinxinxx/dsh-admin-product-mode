@@ -41,6 +41,9 @@ window.__ModuleLoader__.load({
       updateCopied: '已复制，去插件页粘贴',
       updateFailed: '检查失败',
       updateDismiss: '关闭提示',
+      updateRestart: '立即重启 DeepSeek',
+      updateRestarting: '正在重启…',
+      updateRestartManual: '请手动重启 DSH 生效',
       updateNote: '更新会重启插件，装完请刷新页面',
       loading: '正在同步模式…',
       loadFailed: '模式状态同步失败，请刷新页面',
@@ -75,6 +78,9 @@ window.__ModuleLoader__.load({
       updateCopied: 'Copied — paste it in Plugins',
       updateFailed: 'Check failed',
       updateDismiss: 'Dismiss',
+      updateRestart: 'Restart DeepSeek now',
+      updateRestarting: 'Restarting…',
+      updateRestartManual: 'Restart DSH manually to apply',
       updateNote: 'Updating restarts the plugin; refresh the page afterwards',
       loading: 'Syncing mode…',
       loadFailed: 'Could not load the mode; refresh the page',
@@ -107,6 +113,8 @@ window.__ModuleLoader__.load({
       .apm-updnote__text{flex:1;min-width:0}
       .apm-updnote__close{flex:none;width:16px;height:16px;margin:-1px -2px 0 0;padding:0;border:0;border-radius:4px;background:transparent;color:var(--dsw-alias-label-secondary, #888);font:inherit;font-size:13px;line-height:14px;text-align:center;cursor:pointer}
       .apm-updnote__close:hover{background:var(--dsw-alias-bg-layer-2, rgba(0,0,0,.08));color:var(--dsw-alias-label-primary, #111)}
+      .apm-restart{display:block;width:100%;margin-top:6px;padding:5px 8px;border:0;border-radius:6px;background:var(--dsw-alias-brand-primary, #1677ff);color:#fff;font:inherit;font-size:11px;line-height:16px;font-weight:500;cursor:pointer}
+      .apm-updnote__manual{margin-top:4px;color:var(--dsw-alias-label-secondary, #888)}
       .apm-updnote__err{color:var(--dsw-alias-state-error-primary, #cf1322)}
       .apm-updnote__spec{display:block;margin-top:4px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;line-height:15px;word-break:break-all;color:var(--dsw-alias-label-secondary, #666)}
       .apm-sep{height:1px;margin:4px 9px;background:var(--dsw-alias-border-l1, rgba(0,0,0,.1))}
@@ -158,6 +166,19 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function DownloadIcon() {
+      return h('svg', {
+        width: 13, height: 13, viewBox: '0 0 16 16', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round',
+        strokeLinejoin: 'round', 'aria-hidden': true, focusable: false,
+        className: 'apm-refresh__icon'
+      },
+        h('path', { d: 'M8 2.6v7.2' }),
+        h('path', { d: 'M4.9 6.9 8 10l3.1-3.1' }),
+        h('path', { d: 'M3 12.8h10' })
+      );
+    }
+
     function Check() {
       return h('svg', {
         viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor',
@@ -173,7 +194,7 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState(false);
       const [error, setError] = React.useState(null);
       const [open, setOpen] = React.useState(false);
-      const [update, setUpdate] = React.useState({ phase: 'idle', installed: null, latest: null, sha: null, spec: null, note: null });
+      const [update, setUpdate] = React.useState({ phase: 'idle', installed: null, latest: null, sha: null, spec: null, note: null, canRestart: false, restartReason: null });
       const wrapRef = React.useRef(null);
 
       React.useEffect(() => {
@@ -254,7 +275,9 @@ window.__ModuleLoader__.load({
             latest: data.latest || null,
             sha: data.sha || null,
             spec: data.spec || null,
-            note: null
+            note: null,
+            canRestart: Boolean(data.canRestart),
+            restartReason: data.restartReason || null
           });
         } catch (error) {
           setUpdate((prev) => ({ ...prev, phase: 'failed', note: String((error && error.message) || error) }));
@@ -272,7 +295,13 @@ window.__ModuleLoader__.load({
           });
           const data = await response.json();
           if (data.ok) {
-            setUpdate((prev) => ({ ...prev, phase: 'done', note: null }));
+            setUpdate((prev) => ({
+              ...prev,
+              phase: 'done',
+              note: null,
+              canRestart: Boolean(data.canRestart),
+              restartReason: data.restartReason || null
+            }));
             return;
           }
           setUpdate((prev) => ({
@@ -296,6 +325,29 @@ window.__ModuleLoader__.load({
 
       const dismissUpdate = () => {
         setUpdate({ phase: 'idle', installed: null, latest: null, sha: null, spec: null, note: null });
+      };
+
+      const onRestart = async () => {
+        setUpdate((prev) => ({ ...prev, phase: 'restarting', note: null }));
+        try {
+          const response = await fetch('/dsh-admin-mode/restart', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json', 'x-dsh-admin-mode': '1' },
+            body: '{}'
+          });
+          const data = await response.json();
+          if (!data || !data.ok) {
+            setUpdate((prev) => ({
+              ...prev,
+              phase: 'done',
+              canRestart: false,
+              note: (data && data.reason) || 'restart-unavailable'
+            }));
+          }
+        } catch {
+          setUpdate((prev) => ({ ...prev, phase: 'done' }));
+        }
       };
 
       const onUpdateClick = () => {
@@ -335,6 +387,9 @@ window.__ModuleLoader__.load({
       } else if (update.phase === 'copied') {
         updateTitle = t('updateCopied');
         updateStatus = t('updateCopied');
+      } else if (update.phase === 'restarting') {
+        updateTitle = t('updateRestarting');
+        updateStatus = t('updateRestarting');
       } else if (update.phase === 'failed') {
         updateTitle = t('updateFailed');
         updateStatus = `${t('updateFailed')}：${update.note || ''}`.trim();
@@ -373,7 +428,7 @@ window.__ModuleLoader__.load({
                 'aria-label': updateTitle,
                 disabled: update.phase === 'checking' || update.phase === 'applying',
                 onClick: onUpdateClick
-              }, h(RefreshIcon))
+              }, update.phase === 'available' ? h(DownloadIcon) : h(RefreshIcon))
             ),
             updateStatus
               ? h('div', { className: 'apm-updnote' + (update.phase === 'failed' ? ' apm-updnote__err' : '') },
@@ -389,6 +444,11 @@ window.__ModuleLoader__.load({
                   ),
                   (update.phase === 'fallback' || update.phase === 'copied') && update.spec
                     ? h('code', { className: 'apm-updnote__spec' }, update.spec)
+                    : null,
+                  update.phase === 'done'
+                    ? (update.canRestart
+                        ? h('button', { type: 'button', className: 'apm-restart', onClick: onRestart }, t('updateRestart'))
+                        : h('div', { className: 'apm-updnote__manual' }, t('updateRestartManual')))
                     : null
                 )
               : null,
