@@ -1,6 +1,6 @@
 {
   "name": "dsh-admin-product-mode",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "description": "Composer chip and bundled enterprise-admin-product workflow for DeepSeek Harness.",
   "license": "MIT",
   "private": false,
