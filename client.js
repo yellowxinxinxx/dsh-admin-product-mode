@@ -40,6 +40,7 @@ window.__ModuleLoader__.load({
       updateFallback: '自动更新失败 · 点击复制安装地址',
       updateCopied: '已复制，去插件页粘贴',
       updateFailed: '检查失败',
+      updateDismiss: '关闭提示',
       updateNote: '更新会重启插件，装完请刷新页面',
       loading: '正在同步模式…',
       loadFailed: '模式状态同步失败，请刷新页面',
@@ -73,6 +74,7 @@ window.__ModuleLoader__.load({
       updateFallback: 'Auto update failed · click to copy the install address',
       updateCopied: 'Copied — paste it in Plugins',
       updateFailed: 'Check failed',
+      updateDismiss: 'Dismiss',
       updateNote: 'Updating restarts the plugin; refresh the page afterwards',
       loading: 'Syncing mode…',
       loadFailed: 'Could not load the mode; refresh the page',
@@ -101,6 +103,10 @@ window.__ModuleLoader__.load({
       .apm-refresh[data-state="checking"] .apm-refresh__icon,.apm-refresh[data-state="applying"] .apm-refresh__icon{animation:apm-spin 1s linear infinite}
       @keyframes apm-spin{to{transform:rotate(360deg)}}
       .apm-updnote{margin:0 9px 7px;padding:6px 8px;border-radius:7px;background:var(--dsw-alias-bg-layer-2, rgba(0,0,0,.04));font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary, #666)}
+      .apm-updnote__row{display:flex;align-items:flex-start;gap:6px}
+      .apm-updnote__text{flex:1;min-width:0}
+      .apm-updnote__close{flex:none;width:16px;height:16px;margin:-1px -2px 0 0;padding:0;border:0;border-radius:4px;background:transparent;color:var(--dsw-alias-label-secondary, #888);font:inherit;font-size:13px;line-height:14px;text-align:center;cursor:pointer}
+      .apm-updnote__close:hover{background:var(--dsw-alias-bg-layer-2, rgba(0,0,0,.08));color:var(--dsw-alias-label-primary, #111)}
       .apm-updnote__err{color:var(--dsw-alias-state-error-primary, #cf1322)}
       .apm-updnote__spec{display:block;margin-top:4px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;line-height:15px;word-break:break-all;color:var(--dsw-alias-label-secondary, #666)}
       .apm-sep{height:1px;margin:4px 9px;background:var(--dsw-alias-border-l1, rgba(0,0,0,.1))}
@@ -288,6 +294,10 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const dismissUpdate = () => {
+        setUpdate({ phase: 'idle', installed: null, latest: null, sha: null, spec: null, note: null });
+      };
+
       const onUpdateClick = () => {
         if (update.phase === 'checking' || update.phase === 'applying') return;
         if (update.phase === 'available') {
@@ -367,7 +377,16 @@ window.__ModuleLoader__.load({
             ),
             updateStatus
               ? h('div', { className: 'apm-updnote' + (update.phase === 'failed' ? ' apm-updnote__err' : '') },
-                  updateStatus,
+                  h('div', { className: 'apm-updnote__row' },
+                    h('span', { className: 'apm-updnote__text' }, updateStatus),
+                    h('button', {
+                      type: 'button',
+                      className: 'apm-updnote__close',
+                      title: t('updateDismiss'),
+                      'aria-label': t('updateDismiss'),
+                      onClick: dismissUpdate
+                    }, '\u00d7')
+                  ),
                   (update.phase === 'fallback' || update.phase === 'copied') && update.spec
                     ? h('code', { className: 'apm-updnote__spec' }, update.spec)
                     : null
