@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "产品模式",
+    "description": "切换会话级产品模式；patch / full 会生成前后对比、最终演示与独立评审板。",
+    "detail": "docs/DETAIL.md"
+  }
+}

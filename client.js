@@ -1,0 +1,278 @@
+window.__ModuleLoader__.load({
+  id: 'dsh-admin-product-mode',
+  factory(require) {
+    const React = require('react');
+    const h = React.createElement;
+    const NS = 'admin-product-mode';
+    const OPTIONS = [
+      { id: 'full', label: 'full', hint: 'fullHint' },
+      { id: 'patch', label: 'patch', hint: 'patchHint' },
+      { id: 'visual', label: 'visual', hint: 'visualHint' },
+      { id: 'review', label: 'review', hint: 'reviewHint' },
+      { id: 'code', label: 'code', hint: 'codeHint' }
+    ];
+    const LABEL_KEYS = { full: 'full', patch: 'patch', visual: 'visual', review: 'review', code: 'code' };
+
+    const zh = {
+      chip: '产品模式',
+      chipActivePrefix: '模式 · ',
+      menuTitle: '产品模式',
+      menuHint: '会应用到当前会话的后续消息',
+      auto: '不指定',
+      autoHint: '由 agent 根据任务自动判断',
+      full: '整套新建',
+      fullHint: '多页原型，含最终演示与评审板',
+      patch: '局部改造',
+      patchHint: '改现有页面，含前后对比与评审板',
+      visual: '只看视觉',
+      visualHint: '只出页面效果，不展开产品文档',
+      review: '只做评审',
+      reviewHint: '检查页面与流程，不新建页面',
+      code: '导出代码',
+      codeHint: '先确认目标，再生成工程代码',
+      footer: '会话级设置，发送后保持',
+      loading: '正在同步模式…',
+      loadFailed: '模式状态同步失败，请刷新页面',
+      saveFailed: '保存模式失败，请重试'
+    };
+
+    const en = {
+      chip: 'Product mode',
+      chipActivePrefix: 'Mode · ',
+      menuTitle: 'Product mode',
+      menuHint: 'Applies to later messages in this session',
+      auto: 'Auto',
+      autoHint: 'Let the agent choose from the task',
+      full: 'Full build',
+      fullHint: 'Multi-page prototype plus review board',
+      patch: 'Patch',
+      patchHint: 'Before/after comparison plus review board',
+      visual: 'Visual only',
+      visualHint: 'Preview the UI without product documents',
+      review: 'Review only',
+      reviewHint: 'Inspect pages and flows without creating one',
+      code: 'Code',
+      codeHint: 'Confirm the target before generating code',
+      footer: 'Session-level; stays after sending',
+      loading: 'Syncing mode…',
+      loadFailed: 'Could not load the mode; refresh the page',
+      saveFailed: 'Could not save the mode; try again'
+    };
+
+    const CSS = `
+      .apm-wrap{position:relative;display:inline-flex;align-items:center;min-width:0}
+      .apm-chip{display:inline-flex;align-items:center;gap:5px;height:28px;max-width:220px;padding:0 9px;border:1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.12));border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary, #666);font:inherit;font-size:12px;line-height:1;white-space:nowrap;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+      .apm-chip:hover{background:var(--dsw-alias-bg-layer-2, rgba(0,0,0,.04));color:var(--dsw-alias-label-primary, #111)}
+      .apm-chip[data-active="true"]{border-color:var(--dsw-alias-brand-primary, #1677ff);background:var(--dsw-alias-bg-layer-2, rgba(22,119,255,.08));color:var(--dsw-alias-brand-primary, #1677ff)}
+      .apm-chip:focus-visible{outline:2px solid var(--dsw-alias-brand-primary, #1677ff);outline-offset:2px}
+      .apm-chip:disabled{opacity:.6;cursor:wait}
+      .apm-label{overflow:hidden;text-overflow:ellipsis}
+      .apm-chevron{width:10px;height:10px;flex:none;opacity:.7}
+      .apm-menu{position:absolute;left:0;bottom:calc(100% + 8px);z-index:60;width:304px;max-width:calc(100vw - 24px);padding:6px;border:1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.1));border-radius:10px;background:var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-layer-1, #fff));box-shadow:0 12px 32px rgba(0,0,0,.16),0 2px 8px rgba(0,0,0,.06);color:var(--dsw-alias-label-primary, #111);font:inherit;box-sizing:border-box}
+      .apm-head{padding:7px 9px 6px}
+      .apm-title{display:block;font-size:13px;font-weight:600;line-height:20px}
+      .apm-hint{display:block;margin-top:1px;font-size:11px;line-height:17px;color:var(--dsw-alias-label-secondary, #666)}
+      .apm-sep{height:1px;margin:4px 9px;background:var(--dsw-alias-border-l1, rgba(0,0,0,.1))}
+      .apm-item{display:flex;align-items:flex-start;gap:9px;width:100%;padding:7px 9px;border:0;border-radius:7px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;box-sizing:border-box}
+      .apm-item:hover{background:var(--dsw-alias-bg-layer-2, rgba(0,0,0,.04))}
+      .apm-item[aria-checked="true"]{background:var(--dsw-alias-bg-layer-2, rgba(22,119,255,.08))}
+      .apm-item:disabled{opacity:.55;cursor:wait}
+      .apm-item__body{display:flex;flex-direction:column;min-width:0;flex:1}
+      .apm-item__name{font-size:12px;line-height:18px;font-weight:500}
+      .apm-item[aria-checked="true"] .apm-item__name{color:var(--dsw-alias-brand-primary, #1677ff)}
+      .apm-item__hint{margin-top:1px;font-size:11px;line-height:17px;color:var(--dsw-alias-label-secondary, #666)}
+      .apm-check{width:14px;height:14px;margin-top:2px;flex:none;color:var(--dsw-alias-brand-primary, #1677ff);opacity:0}
+      .apm-item[aria-checked="true"] .apm-check{opacity:1}
+      .apm-foot{padding:7px 9px 4px;font-size:10px;line-height:16px;color:var(--dsw-alias-label-secondary, #888);border-top:1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.08));margin-top:4px}
+      .apm-error{color:var(--dsw-alias-state-error-primary, #cf1322)}
+      .apm-menu__scroll{max-height:min(360px, 55vh);overflow:auto}
+    `;
+
+    function Icon({ size = 14 }) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 16 16', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round',
+        strokeLinejoin: 'round', 'aria-hidden': true, focusable: false
+      },
+        h('path', { d: 'M2.5 5.2h11M2.5 10.8h11' }),
+        h('circle', { cx: '5.2', cy: '5.2', r: '1.5', fill: 'var(--dsw-alias-bg-overlay, #fff)', stroke: 'currentColor' }),
+        h('circle', { cx: '10.8', cy: '10.8', r: '1.5', fill: 'var(--dsw-alias-bg-overlay, #fff)', stroke: 'currentColor' })
+      );
+    }
+
+    function Chevron() {
+      return h('svg', {
+        width: 10, height: 10, viewBox: '0 0 16 16', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round',
+        strokeLinejoin: 'round', 'aria-hidden': true, focusable: false,
+        className: 'apm-chevron'
+      }, h('path', { d: 'm4 9.5 4-4 4 4' }));
+    }
+
+    function Check() {
+      return h('svg', {
+        viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': true, focusable: false, className: 'apm-check'
+      }, h('path', { d: 'm3 8.5 3 3 7-7' }));
+    }
+
+    function ModeChip(props) {
+      const { t, sessionId } = props;
+      const [mode, setMode] = React.useState(null);
+      const [loaded, setLoaded] = React.useState(false);
+      const [busy, setBusy] = React.useState(false);
+      const [error, setError] = React.useState(null);
+      const [open, setOpen] = React.useState(false);
+      const wrapRef = React.useRef(null);
+
+      React.useEffect(() => {
+        if (!sessionId) return undefined;
+        const controller = new AbortController();
+        setLoaded(false);
+        setError(null);
+        fetch(`/dsh-admin-mode/state?sessionId=${encodeURIComponent(sessionId)}`, {
+          credentials: 'same-origin',
+          signal: controller.signal
+        }).then(async (response) => {
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return response.json();
+        }).then((data) => {
+          if (!controller.signal.aborted) setMode(data.mode ?? null);
+        }).catch(() => {
+          if (!controller.signal.aborted) setError(t('loadFailed'));
+        }).finally(() => {
+          if (!controller.signal.aborted) setLoaded(true);
+        });
+        return () => controller.abort();
+      }, [sessionId]);
+
+      React.useEffect(() => {
+        if (!open) return undefined;
+        const closeOnPointer = (event) => {
+          if (!wrapRef.current || !wrapRef.current.contains(event.target)) setOpen(false);
+        };
+        const closeOnKey = (event) => {
+          if (event.key === 'Escape') setOpen(false);
+        };
+        document.addEventListener('pointerdown', closeOnPointer, true);
+        document.addEventListener('keydown', closeOnKey, true);
+        return () => {
+          document.removeEventListener('pointerdown', closeOnPointer, true);
+          document.removeEventListener('keydown', closeOnKey, true);
+        };
+      }, [open]);
+
+      if (!sessionId) return null;
+
+      const choose = async (next) => {
+        if (busy) return;
+        setBusy(true);
+        setError(null);
+        try {
+          const response = await fetch('/dsh-admin-mode/state', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+              'content-type': 'application/json',
+              'x-dsh-admin-mode': '1'
+            },
+            body: JSON.stringify({ sessionId, mode: next })
+          });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const data = await response.json();
+          setMode(data.mode ?? null);
+          setOpen(false);
+        } catch {
+          setError(t('saveFailed'));
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      const label = mode ? t('chipActivePrefix') + t(LABEL_KEYS[mode]) : t('chip');
+
+      return h(React.Fragment, null,
+        h('style', { dangerouslySetInnerHTML: { __html: CSS } }),
+        h('div', { className: 'apm-wrap', ref: wrapRef },
+          h('button', {
+            type: 'button',
+            className: 'apm-chip',
+            'data-active': mode ? 'true' : undefined,
+            'aria-haspopup': 'menu',
+            'aria-expanded': open,
+            'aria-label': t('menuTitle'),
+            title: t('menuTitle'),
+            disabled: busy,
+            onClick: () => setOpen((value) => !value)
+          },
+            h(Icon),
+            h('span', { className: 'apm-label' }, label),
+            h(Chevron)
+          ),
+          open && h('div', { className: 'apm-menu', role: 'menu', 'aria-label': t('menuTitle') },
+            h('div', { className: 'apm-head' },
+              h('span', { className: 'apm-title' }, t('menuTitle')),
+              h('span', { className: 'apm-hint' }, t('menuHint'))
+            ),
+            h('div', { className: 'apm-menu__scroll' },
+              OPTIONS.map((item) => h('button', {
+                key: item.id,
+                type: 'button',
+                role: 'menuitemradio',
+                'aria-checked': mode === item.id,
+                className: 'apm-item',
+                disabled: busy,
+                onClick: () => choose(item.id)
+              },
+                h(Check),
+                h('span', { className: 'apm-item__body' },
+                  h('span', { className: 'apm-item__name' }, t(item.label)),
+                  h('span', { className: 'apm-item__hint' }, t(item.hint))
+                )
+              )),
+              h('div', { className: 'apm-sep' }),
+              h('button', {
+                key: 'auto',
+                type: 'button',
+                role: 'menuitemradio',
+                'aria-checked': !mode,
+                className: 'apm-item',
+                disabled: busy,
+                onClick: () => choose(null)
+              },
+                h(Check),
+                h('span', { className: 'apm-item__body' },
+                  h('span', { className: 'apm-item__name' }, t('auto')),
+                  h('span', { className: 'apm-item__hint' }, t('autoHint'))
+                )
+              )
+            ),
+            error
+              ? h('div', { className: 'apm-foot apm-error', role: 'alert' }, error)
+              : h('div', { className: 'apm-foot' }, loaded ? t('footer') : t('loading'))
+          )
+        )
+      );
+    }
+
+    return {
+      inject: ['slots', 'locale'],
+      apply(ctx) {
+        ctx.effect(() => {
+          const dispose = ctx.locale.register(NS, { zh, en });
+          return () => dispose();
+        }, 'admin-product-mode: locale');
+
+        const t = ctx.locale.bind(NS);
+
+        ctx.effect(() => ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
+          name: 'conversation.input.left',
+          id: 'admin-product-mode',
+          order: 31,
+          label: () => t('chip')
+        }, (props) => h(ModeChip, { ...props, t }))), 'admin-product-mode: composer chip');
+      }
+    };
+  }
+});

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Product mode",
+    "description": "Switch session-level product modes; patch and full also produce before/after comparison, final demo, and a separate review board.",
+    "detail": "docs/DETAIL.md"
+  }
+}

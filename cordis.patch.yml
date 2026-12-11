@@ -1,0 +1,3 @@
+- insert:
+    - id: admin-product-mode
+      name: 'dsh-admin-product-mode'
