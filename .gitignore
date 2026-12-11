@@ -9,3 +9,6 @@ desktop.ini
 .idea/
 .vscode/
 *.log
+
+# 画布插件的产物目录
+.dsh-canvas/

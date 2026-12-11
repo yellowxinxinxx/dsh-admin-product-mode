@@ -110,6 +110,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\release.ps1 -Bump patch -Message
 - **只看视觉 / visual** — 只出页面或局部预览，不展开产品文档
 - **只做评审 / review** — 只出问题清单，不新建页面
 - **导出代码 / code** — 先确认导出目标，再进 codegen
+- **退出产品模式 / auto** — 清空本会话的模式，回到普通对话
 
 模式只在后续消息里注入一段系统提示上下文；不改写草稿，也不会自己发消息。
 
