@@ -31,6 +31,16 @@ window.__ModuleLoader__.load({
       code: '导出代码',
       codeHint: '先确认目标，再生成工程代码',
       footer: '会话级设置，发送后保持',
+      updateCheck: '检查更新',
+      updateChecking: '正在检查…',
+      updateCurrent: '已是最新版本',
+      updateAvailable: '有新版本 · 点击更新',
+      updateApplying: '正在更新…（约 15 秒）',
+      updateDone: '已更新，请刷新页面',
+      updateFallback: '自动更新失败 · 点击复制安装地址',
+      updateCopied: '已复制，去插件页粘贴',
+      updateFailed: '检查失败',
+      updateNote: '更新会重启插件，装完请刷新页面',
       loading: '正在同步模式…',
       loadFailed: '模式状态同步失败，请刷新页面',
       saveFailed: '保存模式失败，请重试'
@@ -54,6 +64,16 @@ window.__ModuleLoader__.load({
       code: 'Code',
       codeHint: 'Confirm the target before generating code',
       footer: 'Session-level; stays after sending',
+      updateCheck: 'Check for updates',
+      updateChecking: 'Checking…',
+      updateCurrent: 'Already up to date',
+      updateAvailable: 'New version · click to update',
+      updateApplying: 'Updating… (about 15s)',
+      updateDone: 'Updated — refresh the page',
+      updateFallback: 'Auto update failed · click to copy the install address',
+      updateCopied: 'Copied — paste it in Plugins',
+      updateFailed: 'Check failed',
+      updateNote: 'Updating restarts the plugin; refresh the page afterwards',
       loading: 'Syncing mode…',
       loadFailed: 'Could not load the mode; refresh the page',
       saveFailed: 'Could not save the mode; try again'
@@ -86,6 +106,12 @@ window.__ModuleLoader__.load({
       .apm-foot{padding:7px 9px 4px;font-size:10px;line-height:16px;color:var(--dsw-alias-label-secondary, #888);border-top:1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.08));margin-top:4px}
       .apm-error{color:var(--dsw-alias-state-error-primary, #cf1322)}
       .apm-menu__scroll{max-height:min(360px, 55vh);overflow:auto}
+      .apm-upd{margin:4px 5px 0;padding:8px 9px;border:1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.1));border-radius:8px;background:var(--dsw-alias-bg-layer-2, rgba(0,0,0,.02))}
+      .apm-upd__btn{display:block;width:100%;padding:0;border:0;background:transparent;color:var(--dsw-alias-brand-primary, #1677ff);font:inherit;font-size:12px;line-height:18px;font-weight:500;text-align:left;cursor:pointer}
+      .apm-upd__btn:disabled{opacity:.6;cursor:wait}
+      .apm-upd__spec{display:block;margin-top:4px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;line-height:15px;word-break:break-all;color:var(--dsw-alias-label-secondary, #666)}
+      .apm-upd__note{margin-top:3px;font-size:10px;line-height:15px;color:var(--dsw-alias-label-secondary, #888)}
+      .apm-upd__note--err{color:var(--dsw-alias-state-error-primary, #cf1322)}
     `;
 
     function Icon({ size = 14 }) {
@@ -124,6 +150,7 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState(false);
       const [error, setError] = React.useState(null);
       const [open, setOpen] = React.useState(false);
+      const [update, setUpdate] = React.useState({ phase: 'idle', installed: null, latest: null, sha: null, spec: null, note: null });
       const wrapRef = React.useRef(null);
 
       React.useEffect(() => {
@@ -192,6 +219,82 @@ window.__ModuleLoader__.load({
 
       const label = mode ? t('chipActivePrefix') + t(LABEL_KEYS[mode]) : t('chip');
 
+      const checkUpdate = async () => {
+        setUpdate((prev) => ({ ...prev, phase: 'checking', note: null }));
+        try {
+          const response = await fetch('/dsh-admin-mode/update-check', { credentials: 'same-origin' });
+          const data = await response.json();
+          if (!response.ok || !data.ok) throw new Error((data && data.error) || `HTTP ${response.status}`);
+          setUpdate({
+            phase: data.hasUpdate ? 'available' : 'current',
+            installed: data.installed || null,
+            latest: data.latest || null,
+            sha: data.sha || null,
+            spec: data.spec || null,
+            note: null
+          });
+        } catch (error) {
+          setUpdate((prev) => ({ ...prev, phase: 'failed', note: String((error && error.message) || error) }));
+        }
+      };
+
+      const runUpdate = async () => {
+        setUpdate((prev) => ({ ...prev, phase: 'applying', note: null }));
+        try {
+          const response = await fetch('/dsh-admin-mode/update-apply', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json', 'x-dsh-admin-mode': '1' },
+            body: JSON.stringify({ sha: update.sha })
+          });
+          const data = await response.json();
+          if (data.ok) {
+            setUpdate((prev) => ({ ...prev, phase: 'done', note: null }));
+            return;
+          }
+          setUpdate((prev) => ({
+            ...prev,
+            phase: 'fallback',
+            note: data.detail || data.error || data.failedAt || '未知错误'
+          }));
+        } catch (error) {
+          setUpdate((prev) => ({ ...prev, phase: 'fallback', note: String((error && error.message) || error) }));
+        }
+      };
+
+      const copySpec = async () => {
+        try {
+          await navigator.clipboard.writeText(update.spec || '');
+          setUpdate((prev) => ({ ...prev, phase: 'copied', note: null }));
+        } catch {
+          setUpdate((prev) => ({ ...prev, phase: 'fallback', note: '复制失败，请手动选中下面的地址' }));
+        }
+      };
+
+      const onUpdateClick = () => {
+        if (update.phase === 'checking' || update.phase === 'applying') return;
+        if (update.phase === 'available') {
+          runUpdate();
+          return;
+        }
+        if (update.phase === 'fallback') {
+          copySpec();
+          return;
+        }
+        if (update.phase === 'done' || update.phase === 'copied') return;
+        checkUpdate();
+      };
+
+      let updateText = t('updateCheck');
+      if (update.phase === 'checking') updateText = t('updateChecking');
+      else if (update.phase === 'current') updateText = update.installed ? `${t('updateCurrent')} v${update.installed}` : t('updateCurrent');
+      else if (update.phase === 'available') updateText = update.latest ? `${t('updateAvailable')} v${update.latest}` : t('updateAvailable');
+      else if (update.phase === 'applying') updateText = t('updateApplying');
+      else if (update.phase === 'done') updateText = t('updateDone');
+      else if (update.phase === 'fallback') updateText = t('updateFallback');
+      else if (update.phase === 'copied') updateText = t('updateCopied');
+      else if (update.phase === 'failed') updateText = t('updateFailed');
+
       return h(React.Fragment, null,
         h('style', { dangerouslySetInnerHTML: { __html: CSS } }),
         h('div', { className: 'apm-wrap', ref: wrapRef },
@@ -247,6 +350,20 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'apm-item__hint' }, t('autoHint'))
                 )
               )
+            ),
+            h('div', { className: 'apm-upd' },
+              h('button', {
+                type: 'button',
+                className: 'apm-upd__btn',
+                onClick: onUpdateClick,
+                disabled: update.phase === 'checking' || update.phase === 'applying'
+              }, updateText),
+              (update.phase === 'fallback' || update.phase === 'copied') && update.spec
+                ? h('code', { className: 'apm-upd__spec' }, update.spec)
+                : null,
+              update.note
+                ? h('div', { className: 'apm-upd__note apm-upd__note--err' }, update.note)
+                : h('div', { className: 'apm-upd__note' }, t('updateNote'))
             ),
             error
               ? h('div', { className: 'apm-foot apm-error', role: 'alert' }, error)

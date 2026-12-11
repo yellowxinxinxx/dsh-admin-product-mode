@@ -19,6 +19,109 @@ const HINTS = {
   code: '先询问导出目标，再进入 codegen；不要自行假定框架。'
 };
 
+// ---- 自更新 ----
+// 只用 api.github.com（不依赖 github.com，后者常被 DNS 污染），
+// 拿到最新 commit 后交给 pluginManager 安装。
+const REPO = 'yellowxinxinxx/dsh-admin-product-mode';
+const INSTALL_PREFIX = `github:${REPO}#`;
+const UPDATE_CHECK_ROUTE = '/dsh-admin-mode/update-check';
+const UPDATE_APPLY_ROUTE = '/dsh-admin-mode/update-apply';
+
+function readOwnVersion() {
+  try {
+    const raw = readFileSync(new URL('./package.json', import.meta.url), 'utf8');
+    const version = JSON.parse(raw).version;
+    return typeof version === 'string' ? version : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchJson(url, timeoutMs = 8000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, {
+      headers: { accept: 'application/vnd.github+json', 'user-agent': 'dsh-admin-product-mode' },
+      signal: controller.signal
+    });
+    const text = await response.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    return { ok: response.ok, status: response.status, data };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function checkForUpdate() {
+  const installed = readOwnVersion();
+
+  let commit;
+  try {
+    commit = await fetchJson(`https://api.github.com/repos/${REPO}/commits/main`);
+  } catch (error) {
+    return { ok: false, stage: 'network', error: `连不上 api.github.com：${error instanceof Error ? error.message : String(error)}` };
+  }
+  if (!commit.ok || !commit.data?.sha) {
+    return {
+      ok: false,
+      stage: 'commit',
+      status: commit.status,
+      error: commit.status === 403 ? 'GitHub API 限流，稍后再试' : `GitHub API ${commit.status}`
+    };
+  }
+
+  const sha = commit.data.sha;
+  let latest = null;
+  try {
+    const file = await fetchJson(`https://api.github.com/repos/${REPO}/contents/package.json?ref=${sha}`);
+    if (file.ok && file.data?.content) {
+      const text = Buffer.from(String(file.data.content).replace(/\s+/g, ''), 'base64').toString('utf8');
+      latest = JSON.parse(text).version ?? null;
+    }
+  } catch {
+    latest = null;
+  }
+
+  return {
+    ok: true,
+    installed,
+    latest,
+    sha,
+    spec: INSTALL_PREFIX + sha,
+    hasUpdate: latest ? latest !== installed : true
+  };
+}
+
+async function applyUpdate(ctx, sha) {
+  if (typeof sha !== 'string' || !/^[0-9a-f]{40}$/i.test(sha)) {
+    return { ok: false, stage: 'input', error: 'sha 不合法' };
+  }
+  const manager = ctx.get('pluginManager');
+  if (!manager || typeof manager.installBundle !== 'function') {
+    return { ok: false, stage: 'lookup', error: 'pluginManager 服务不可用' };
+  }
+  const spec = INSTALL_PREFIX + sha;
+  try {
+    const result = await manager.installBundle(spec, {});
+    return {
+      ok: result?.application === 'applied',
+      stage: 'install',
+      spec,
+      application: result?.application ?? null,
+      failedAt: result?.failedAt ?? null,
+      detail: result?.error?.diagnostic ?? result?.error?.code ?? null
+    };
+  } catch (error) {
+    return { ok: false, stage: 'call', spec, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 const SKILL_DIR = join(dirname(fileURLToPath(import.meta.url)), 'skills/enterprise-admin-product');
 const SKILL_FILE = join(SKILL_DIR, 'SKILL.md');
 
@@ -149,61 +252,111 @@ function validSessionId(value) {
   return typeof value === 'string' && value.length > 0 && value.length <= 200;
 }
 
-function registerRoute(ctx) {
+function stateHandler(ctx) {
+  return (req, res) => {
+    if (!guarded(ctx, req, res)) return;
+
+    if (req.method === 'GET') {
+      const url = new URL(req.url ?? ROUTE, 'http://127.0.0.1');
+      const sessionId = url.searchParams.get('sessionId') ?? '';
+      if (!validSessionId(sessionId)) {
+        sendJson(res, 400, { error: '缺少合法的 sessionId' });
+        return;
+      }
+      sendJson(res, 200, { mode: modeBySession.get(sessionId) ?? null });
+      return;
+    }
+
+    if (req.method !== 'POST') {
+      send(res, 405, 'text/plain; charset=utf-8', 'method not allowed');
+      return;
+    }
+
+    if (String(req.headers['x-dsh-admin-mode'] ?? '') !== '1') {
+      sendJson(res, 403, { error: '缺少模式请求头' });
+      return;
+    }
+
+    readJson(req).then((body) => {
+      const sessionId = body.sessionId;
+      if (!validSessionId(sessionId)) {
+        sendJson(res, 400, { error: '缺少合法的 sessionId' });
+        return;
+      }
+      const rawMode = body.mode;
+      if (rawMode !== null && rawMode !== undefined && !MODES.has(rawMode)) {
+        sendJson(res, 400, { error: '未知的模式' });
+        return;
+      }
+      const mode = rawMode === null || rawMode === undefined ? null : rawMode;
+      if (mode === null) modeBySession.delete(sessionId);
+      else modeBySession.set(sessionId, mode);
+      sendJson(res, 200, { mode });
+    }).catch((error) => {
+      ctx.logger.warn(`admin-product-mode: 读取模式请求失败：${error instanceof Error ? error.message : String(error)}`);
+      sendJson(res, 400, { error: '请求体无效' });
+    });
+  };
+}
+
+function updateCheckHandler(ctx) {
+  return async (req, res) => {
+    if (!guarded(ctx, req, res)) return;
+    if (req.method !== 'GET') {
+      send(res, 405, 'text/plain; charset=utf-8', 'method not allowed');
+      return;
+    }
+    try {
+      sendJson(res, 200, await checkForUpdate());
+    } catch (error) {
+      ctx.logger.warn(`admin-product-mode: 检查更新失败：${error instanceof Error ? error.message : String(error)}`);
+      sendJson(res, 200, { ok: false, stage: 'unexpected', error: error instanceof Error ? error.message : String(error) });
+    }
+  };
+}
+
+function updateApplyHandler(ctx) {
+  return (req, res) => {
+    if (!guarded(ctx, req, res)) return;
+    if (req.method !== 'POST') {
+      send(res, 405, 'text/plain; charset=utf-8', 'method not allowed');
+      return;
+    }
+    if (String(req.headers['x-dsh-admin-mode'] ?? '') !== '1') {
+      sendJson(res, 403, { error: '缺少模式请求头' });
+      return;
+    }
+    readJson(req).then(async (body) => {
+      sendJson(res, 200, await applyUpdate(ctx, body?.sha));
+    }).catch((error) => {
+      ctx.logger.warn(`admin-product-mode: 更新请求体无效：${error instanceof Error ? error.message : String(error)}`);
+      sendJson(res, 400, { ok: false, stage: 'input', error: '请求体无效' });
+    });
+  };
+}
+
+function registerRoutes(ctx) {
   const webServer = ctx.get('webServer');
   if (!webServer) {
-    ctx.logger.warn('admin-product-mode: 没有 webServer 服务，模式切换接口不可用');
+    ctx.logger.warn('admin-product-mode: 没有 webServer 服务，模式切换与更新接口不可用');
     return () => {};
   }
 
-  return webServer.register({
-    kind: 'exact',
-    path: ROUTE,
-    handler: (req, res) => {
-      if (!guarded(ctx, req, res)) return;
+  const disposers = [
+    webServer.register({ kind: 'exact', path: ROUTE, handler: stateHandler(ctx) }),
+    webServer.register({ kind: 'exact', path: UPDATE_CHECK_ROUTE, handler: updateCheckHandler(ctx) }),
+    webServer.register({ kind: 'exact', path: UPDATE_APPLY_ROUTE, handler: updateApplyHandler(ctx) })
+  ];
 
-      if (req.method === 'GET') {
-        const url = new URL(req.url ?? ROUTE, 'http://127.0.0.1');
-        const sessionId = url.searchParams.get('sessionId') ?? '';
-        if (!validSessionId(sessionId)) {
-          sendJson(res, 400, { error: '缺少合法的 sessionId' });
-          return;
-        }
-        sendJson(res, 200, { mode: modeBySession.get(sessionId) ?? null });
-        return;
+  return () => {
+    for (const dispose of disposers) {
+      try {
+        dispose();
+      } catch {
+        /* ignore */
       }
-
-      if (req.method !== 'POST') {
-        send(res, 405, 'text/plain; charset=utf-8', 'method not allowed');
-        return;
-      }
-
-      if (String(req.headers['x-dsh-admin-mode'] ?? '') !== '1') {
-        sendJson(res, 403, { error: '缺少模式请求头' });
-        return;
-      }
-
-      readJson(req).then((body) => {
-        const sessionId = body.sessionId;
-        if (!validSessionId(sessionId)) {
-          sendJson(res, 400, { error: '缺少合法的 sessionId' });
-          return;
-        }
-        const rawMode = body.mode;
-        if (rawMode !== null && rawMode !== undefined && !MODES.has(rawMode)) {
-          sendJson(res, 400, { error: '未知的模式' });
-          return;
-        }
-        const mode = rawMode === null || rawMode === undefined ? null : rawMode;
-        if (mode === null) modeBySession.delete(sessionId);
-        else modeBySession.set(sessionId, mode);
-        sendJson(res, 200, { mode });
-      }).catch((error) => {
-        ctx.logger.warn(`admin-product-mode: 读取模式请求失败：${error instanceof Error ? error.message : String(error)}`);
-        sendJson(res, 400, { error: '请求体无效' });
-      });
     }
-  });
+  };
 }
 
 export function apply(ctx) {
@@ -219,7 +372,7 @@ export function apply(ctx) {
     }
   }), 'admin-product-mode: session prompt context');
 
-  ctx.effect(() => ctx.inject(['webServer'], (scope) => registerRoute(scope)), 'admin-product-mode: state route');
+  ctx.effect(() => ctx.inject(['webServer'], (scope) => registerRoutes(scope)), 'admin-product-mode: http routes');
 
   ctx.effect(() => ctx.inject(['skills'], (scope) => registerBundledSkill(scope)), 'admin-product-mode: bundled skill');
 }
