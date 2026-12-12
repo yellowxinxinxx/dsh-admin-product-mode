@@ -182,7 +182,7 @@ try {
   # GitHub 仓库统一输出 github:owner/repo —— 走 codeload 下载 tarball，
   # 不需要 SSH 公钥，也不受 github.com 被污染影响。
   if ($remoteUrl -match 'github\.com[:/]([^/]+)/(.+?)(?:\.git)?$') {
-    $base = "github:" + $Matches[1] + "/" + $Matches[2]
+    $base = "git+https://github.com/" + $Matches[1] + "/" + $Matches[2] + ".git"
   }
   elseif ($remoteUrl -match '^([\w.\-]+)@([^:]+):(.+)$') {
     $base = "git+ssh://" + $Matches[1] + "@" + $Matches[2] + "/" + $Matches[3]

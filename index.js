@@ -1,7 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
+import { homedir } from 'node:os';
 
 const ROUTE = '/dsh-admin-mode/state';
 const MODES = new Set(['full', 'patch', 'visual', 'review', 'code']);
@@ -23,8 +24,69 @@ const HINTS = {
 // ---- 自更新 ----
 // 只用 api.github.com（不依赖 github.com，后者常被 DNS 污染），
 // 拿到最新 commit 后交给 pluginManager 安装。
-const REPO = 'yellowxinxinxx/dsh-admin-product-mode';
-const INSTALL_PREFIX = `github:${REPO}#`;
+// 更新源配置：默认 GitHub；公司 GitLab 只需改 JSON，不改代码。
+const DEFAULT_UPDATE_SOURCE = {
+  provider: 'github',
+  host: 'github.com',
+  repo: 'yellowxinxinxx/dsh-admin-product-mode',
+  branch: 'main',
+  apiBase: '',
+  install: '',
+  token: ''
+};
+
+const UPDATE_SOURCE_LOCATIONS = [
+  () => (process.env.DSH_PROFILE_DIR ? join(process.env.DSH_PROFILE_DIR, 'admin-product-mode.update.json') : null),
+  () => join(homedir(), '.dsh', 'admin-product-mode.update.json'),
+  () => join(dirname(fileURLToPath(import.meta.url)), 'update-source.json')
+];
+
+function readUpdateSource() {
+  const source = { ...DEFAULT_UPDATE_SOURCE };
+  for (const locate of UPDATE_SOURCE_LOCATIONS) {
+    let file = null;
+    try {
+      file = locate();
+    } catch {
+      continue;
+    }
+    if (!file || !existsSync(file)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const key of Object.keys(DEFAULT_UPDATE_SOURCE)) {
+          if (typeof parsed[key] === 'string' && parsed[key]) source[key] = parsed[key];
+        }
+        source.file = file;
+      }
+    } catch {
+      /* 配置坏了就用默认值，不阻塞插件 */
+    }
+    break;
+  }
+  return source;
+}
+
+function resolveUpdateSource(source) {
+  const resolved = { ...source };
+  if (!resolved.apiBase) {
+    resolved.apiBase = resolved.provider === 'gitlab'
+      ? 'https://' + resolved.host + '/api/v4'
+      : 'https://api.github.com';
+  }
+  if (!resolved.install) {
+    // 私有库只能走 git+https（codeload 的 github: 短名需要匿名访问）。
+    resolved.install = 'git+https://{host}/{repo}.git#{sha}';
+  }
+  return resolved;
+}
+
+function buildInstallSpec(source, sha) {
+  return source.install
+    .replace(/\{host\}/g, source.host)
+    .replace(/\{repo\}/g, source.repo)
+    .replace(/\{sha\}/g, sha);
+}
 const UPDATE_CHECK_ROUTE = '/dsh-admin-mode/update-check';
 const UPDATE_APPLY_ROUTE = '/dsh-admin-mode/update-apply';
 const RESTART_ROUTE = '/dsh-admin-mode/restart';
@@ -78,12 +140,16 @@ function readOwnVersion() {
   }
 }
 
-async function fetchJson(url, timeoutMs = 8000) {
+async function fetchJson(url, timeoutMs = 8000, extraHeaders = null) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(url, {
-      headers: { accept: 'application/vnd.github+json', 'user-agent': 'dsh-admin-product-mode' },
+      headers: {
+        accept: 'application/json',
+        'user-agent': 'dsh-admin-product-mode',
+        ...(extraHeaders || {})
+      },
       signal: controller.signal
     });
     const text = await response.text();
@@ -99,47 +165,96 @@ async function fetchJson(url, timeoutMs = 8000) {
   }
 }
 
-async function checkForUpdate() {
-  const installed = readOwnVersion();
+// 取「最新提交 + 该提交里的版本号」，GitHub 与 GitLab 两种源都走这里。
+async function fetchLatest(source) {
+  const auth = source.token
+    ? { authorization: 'Bearer ' + source.token, 'PRIVATE-TOKEN': source.token }
+    : null;
 
-  let commit;
-  try {
-    commit = await fetchJson(`https://api.github.com/repos/${REPO}/commits/main`);
-  } catch (error) {
-    return { ok: false, stage: 'network', error: `连不上 api.github.com：${error instanceof Error ? error.message : String(error)}` };
-  }
-  if (!commit.ok || !commit.data?.sha) {
-    if (commit.status === 404) {
-      return { ok: false, stage: 'private', status: 404, error: '仓库当前为私有，无法自动检查更新' };
+  if (source.provider === 'gitlab') {
+    const project = encodeURIComponent(source.repo);
+    const commits = await fetchJson(
+      source.apiBase + '/projects/' + project + '/repository/commits?ref_name=' + encodeURIComponent(source.branch) + '&per_page=1',
+      8000,
+      auth
+    );
+    const first = Array.isArray(commits.data) ? commits.data[0] : null;
+    if (!commits.ok || !first || !first.id) return { ok: false, status: commits.status };
+
+    const sha = first.id;
+    let latest = null;
+    const file = await fetchJson(
+      source.apiBase + '/projects/' + project + '/repository/files/package.json/raw?ref=' + sha,
+      8000,
+      auth
+    );
+    if (file.ok && file.data && typeof file.data === 'object' && typeof file.data.version === 'string') {
+      latest = file.data.version;
     }
-    return {
-      ok: false,
-      stage: 'commit',
-      status: commit.status,
-      error: commit.status === 403 ? 'GitHub API 限流，稍后再试' : `GitHub API ${commit.status}`
-    };
+    return { ok: true, sha, latest };
   }
+
+  const commit = await fetchJson(
+    source.apiBase + '/repos/' + source.repo + '/commits/' + encodeURIComponent(source.branch),
+    8000,
+    auth
+  );
+  if (!commit.ok || !commit.data || !commit.data.sha) return { ok: false, status: commit.status };
 
   const sha = commit.data.sha;
   let latest = null;
-  try {
-    const file = await fetchJson(`https://api.github.com/repos/${REPO}/contents/package.json?ref=${sha}`);
-    if (file.ok && file.data?.content) {
+  const file = await fetchJson(
+    source.apiBase + '/repos/' + source.repo + '/contents/package.json?ref=' + sha,
+    8000,
+    auth
+  );
+  if (file.ok && file.data && file.data.content) {
+    try {
       const text = Buffer.from(String(file.data.content).replace(/\s+/g, ''), 'base64').toString('utf8');
       latest = JSON.parse(text).version ?? null;
+    } catch {
+      latest = null;
     }
-  } catch {
-    latest = null;
+  }
+  return { ok: true, sha, latest };
+}
+
+async function checkForUpdate() {
+  const installed = readOwnVersion();
+  const source = resolveUpdateSource(readUpdateSource());
+
+  let info;
+  try {
+    info = await fetchLatest(source);
+  } catch (error) {
+    return {
+      ok: false,
+      stage: 'network',
+      error: '连不上 ' + source.host + '：' + (error instanceof Error ? error.message : String(error))
+    };
+  }
+
+  if (!info.ok) {
+    if (info.status === 401 || info.status === 403) {
+      return { ok: false, stage: 'auth', status: info.status, error: '更新源需要令牌（' + source.host + '）' };
+    }
+    if (info.status === 404) {
+      return { ok: false, stage: 'private', status: 404, error: '仓库不可匿名访问（' + source.host + '），需手动更新' };
+    }
+    return { ok: false, stage: 'commit', status: info.status, error: '更新源返回 ' + info.status };
   }
 
   const capability = restartCapability();
   return {
     ok: true,
     installed,
-    latest,
-    sha,
-    spec: INSTALL_PREFIX + sha,
-    hasUpdate: latest ? latest !== installed : true,
+    latest: info.latest,
+    sha: info.sha,
+    spec: buildInstallSpec(source, info.sha),
+    source: source.provider,
+    host: source.host,
+    configFile: source.file || null,
+    hasUpdate: info.latest ? info.latest !== installed : true,
     canRestart: capability.supported,
     restartReason: capability.reason
   };
@@ -153,7 +268,7 @@ async function applyUpdate(ctx, sha) {
   if (!manager || typeof manager.installBundle !== 'function') {
     return { ok: false, stage: 'lookup', error: 'pluginManager 服务不可用' };
   }
-  const spec = INSTALL_PREFIX + sha;
+  const spec = buildInstallSpec(resolveUpdateSource(readUpdateSource()), sha);
   try {
     const result = await manager.installBundle(spec, {});
     const capability = restartCapability();

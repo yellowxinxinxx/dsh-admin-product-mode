@@ -107,6 +107,14 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\release.ps1 -Bump patch -Message
 
 `-Bump` 取 `patch` / `minor` / `major`；也可以用 `-Version 0.4.0` 直接指定；`-NoPush` 只提交不推送。远端不可达时脚本会在改动任何文件之前就退出，不会留下半成品提交。
 
+## 更新源
+
+菜单右上角圆钮走哪个平台，由 JSON 配置决定，默认 GitHub。迁到公司 GitLab 只需改配置，不改代码。
+
+- 配置位置、字段、迁移步骤：见 [docs/update-source.md](docs/update-source.md)
+- 私有仓库时接口返回 404，圆钮显示「仓库为私有 · 需手动更新」，改用 git+https://<host>/<repo>.git#<sha> 手动安装
+- 想给私有库也保留一键检查，可配只读 token（见文档）
+
 ## 用法
 
 选中模式后正常发消息：
