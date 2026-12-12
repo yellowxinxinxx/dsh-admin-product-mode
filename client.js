@@ -40,6 +40,7 @@ window.__ModuleLoader__.load({
       updateFallback: '自动更新失败 · 点击复制安装地址',
       updateCopied: '已复制，去插件页粘贴',
       updateFailed: '检查失败',
+      updatePrivate: '仓库为私有 · 需手动更新',
       updateDismiss: '关闭提示',
       updateRestart: '立即重启 DeepSeek',
       updateRestarting: '正在重启…',
@@ -77,6 +78,7 @@ window.__ModuleLoader__.load({
       updateFallback: 'Auto update failed · click to copy the install address',
       updateCopied: 'Copied — paste it in Plugins',
       updateFailed: 'Check failed',
+      updatePrivate: 'Private repo · update manually',
       updateDismiss: 'Dismiss',
       updateRestart: 'Restart DeepSeek now',
       updateRestarting: 'Restarting…',
@@ -268,7 +270,13 @@ window.__ModuleLoader__.load({
         try {
           const response = await fetch('/dsh-admin-mode/update-check', { credentials: 'same-origin' });
           const data = await response.json();
-          if (!response.ok || !data.ok) throw new Error((data && data.error) || `HTTP ${response.status}`);
+          if (!response.ok || !data.ok) {
+            if (data && data.stage === 'private') {
+              setUpdate((prev) => ({ ...prev, phase: 'private', note: null }));
+              return;
+            }
+            throw new Error((data && data.error) || `HTTP ${response.status}`);
+          }
           setUpdate({
             phase: data.hasUpdate ? 'available' : 'current',
             installed: data.installed || null,
@@ -387,6 +395,9 @@ window.__ModuleLoader__.load({
       } else if (update.phase === 'copied') {
         updateTitle = t('updateCopied');
         updateStatus = t('updateCopied');
+      } else if (update.phase === 'private') {
+        updateTitle = t('updatePrivate');
+        updateStatus = t('updatePrivate');
       } else if (update.phase === 'restarting') {
         updateTitle = t('updateRestarting');
         updateStatus = t('updateRestarting');

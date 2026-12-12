@@ -109,6 +109,9 @@ async function checkForUpdate() {
     return { ok: false, stage: 'network', error: `连不上 api.github.com：${error instanceof Error ? error.message : String(error)}` };
   }
   if (!commit.ok || !commit.data?.sha) {
+    if (commit.status === 404) {
+      return { ok: false, stage: 'private', status: 404, error: '仓库当前为私有，无法自动检查更新' };
+    }
     return {
       ok: false,
       stage: 'commit',
